@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>הוספת חתימה למסמך PDF</title>
+    <!-- טעינת Tailwind CSS לעיצוב מהיר -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- טעינת ספריית pdf-lib לעבודה עם קבצי PDF בצד הלקוח -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <!-- טעינת ספריית pdf.js להצגת PDF בדפדפן -->
+    <script src="https://unpkg.com/pdfjs-dist@3.4.120/build/pdf.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Assistant', sans-serif;
+        }
+        .signature-canvas {
+            border: 2px dashed #cbd5e1;
+            border-radius: 0.5rem;
+            cursor: crosshair;
+            touch-action: none; /* מונע גלילה בזמן ציור על מובייל */
+        }
+        #pdf-preview-canvas {
+            cursor: pointer;
+            border: 1px solid #ccc;
+        }
+        /* סגנון למודאל */
+        .modal {
+            display: none; /* מוסתר כברירת מחדל */
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.5);
+            padding-top: 20px;
+        }
+        .modal-content {
+            background-color: #fefefe;
+            margin: auto;
+            padding: 20px;
+            border: 1px solid #888;
+            width: 90%;
+            max-width: 700px;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-2xl bg-white rounded-xl shadow-lg p-6 md:p-8 space-y-6">
+        <div class="text-center">
+            <h1 class="text-2xl md:text-3xl font-bold text-gray-800">הוספת חתימה למסמך PDF</h1>
+            <p class="text-gray-600 mt-2">תהליך פשוט ואינטראקטיבי להוספת חתימה ויזואלית לקובץ PDF.</p>
+        </div>
+
+        <!-- שלב 1: העלאת קובץ PDF -->
+        <div class="step-container border-t pt-4">
+            <h2 class="text-xl font-semibold text-gray-700 flex items-center">
+                <span class="bg-blue-500 text-white rounded-full w-8 h-8 flex items-center justify-center mr-3 text-lg">1</span>
+                העלאת קובץ ה-PDF
+            </h2>
+            <p class="text-sm text-gray-500 ml-11 mb-2">יש להעלות את הטופס המלא מהמחשב.</p>
+            <input type="file" id="pdf-upload" accept=".pdf" class="block w-full text-sm text-gray-500
+                file:mr-4 file:py-2 file:px-4
+                file:rounded-full file:border-0
+                file:text-sm file:font-semibold
+                file:bg-blue-50 file:text-blue-700
+                hover:file:bg-blue-100 transition-colors duration-200
+            "/>
+        </div>
+
+        <!-- שלב 2: יצירת החתימה -->
+        <div class="step-container border-t pt-4">
+            <h2 class="text-xl font-semibold text-gray-700 flex items-center">
+                <span class="bg-blue-500 text-white rounded-full w-8 h-8 flex items-center justify-center mr-3 text-lg">2</span>
+                יצירת החתימה
+            </h2>
+            <p class="text-sm text-gray-500 ml-11 mb-2">יש לצייר את החתימה בתיבה למטה באמצעות העכבר או האצבע.</p>
+            <div class="bg-gray-50 p-2 rounded-lg">
+                <canvas id="signature-canvas" class="w-full h-48 bg-white signature-canvas"></canvas>
+            </div>
+            <div class="text-left mt-2">
+                <button id="clear-btn" class="py-2 px-4 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors duration-200">
+                    נקה חתימה
+                </button>
+            </div>
+        </div>
+
+        <!-- שלב 3: הגדרת מיקום והורדה -->
+        <div class="step-container border-t pt-4">
+             <h2 class="text-xl font-semibold text-gray-700 flex items-center">
+                <span class="bg-blue-500 text-white rounded-full w-8 h-8 flex items-center justify-center mr-3 text-lg">3</span>
+                מיקום החתימה
+            </h2>
+             <p class="text-sm text-gray-500 ml-11 mb-2">יש ללחוץ על הכפתור כדי לבחור את מיקום החתימה על גבי המסמך.</p>
+            <button id="select-location-btn" class="w-full py-2 px-4 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors duration-200 disabled:bg-gray-100 disabled:cursor-not-allowed" disabled>
+                בחר מיקום על המסמך
+            </button>
+             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+                <div>
+                    <label for="page-number" class="block text-sm font-medium text-gray-700">מספר עמוד</label>
+                    <input type="number" id="page-number" value="1" min="1" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm bg-gray-50" readonly>
+                </div>
+                <div>
+                    <label for="x-coord" class="block text-sm font-medium text-gray-700">מיקום (ציר X)</label>
+                    <input type="number" id="x-coord" value="50" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm bg-gray-50" readonly>
+                </div>
+                <div>
+                    <label for="y-coord" class="block text-sm font-medium text-gray-700">מיקום (ציר Y)</label>
+                    <input type="number" id="y-coord" value="50" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm bg-gray-50" readonly>
+                </div>
+            </div>
+        </div>
+        
+        <!-- כפתור פעולה וסטטוס -->
+        <div class="border-t pt-6 text-center">
+            <button id="apply-signature-btn" class="w-full md:w-auto py-3 px-8 bg-blue-600 text-white font-bold text-lg rounded-lg hover:bg-blue-700 transition-colors duration-200 shadow-md disabled:bg-gray-400 disabled:cursor-not-allowed">
+                הוסף חתימה והורד קובץ
+            </button>
+            <p id="status-message" class="mt-3 text-sm text-green-600 font-semibold h-5"></p>
+        </div>
+    </div>
+
+    <!-- מודאל לתצוגה מקדימה של PDF -->
+    <div id="pdf-modal" class="modal">
+        <div class="modal-content">
+            <h3 class="text-xl font-bold mb-4">בחר את מיקום החתימה</h3>
+            <p class="text-sm text-gray-600 mb-4">דפדף בין העמודים ולחץ על המיקום המדויק בו תרצה למקם את החתימה.</p>
+            <div class="bg-gray-100 p-2 rounded-lg" style="max-height: 60vh; overflow-y: auto;">
+                 <canvas id="pdf-preview-canvas"></canvas>
+            </div>
+            <div class="flex justify-between items-center mt-4">
+                <div class="flex items-center gap-4">
+                    <button id="prev-page" class="py-2 px-4 bg-gray-200 rounded-lg hover:bg-gray-300">&lt; הקודם</button>
+                    <span id="page-indicator">עמוד 1 מתוך 1</span>
+                    <button id="next-page" class="py-2 px-4 bg-gray-200 rounded-lg hover:bg-gray-300">הבא &gt;</button>
+                </div>
+                <button id="confirm-location-btn" class="py-2 px-5 bg-blue-600 text-white rounded-lg hover:bg-blue-700">אשר מיקום</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // הגדרת workerSrc עבור pdf.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@3.4.120/build/pdf.worker.min.js`;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // רכיבי חתימה
+            const signatureCanvas = document.getElementById('signature-canvas');
+            const clearBtn = document.getElementById('clear-btn');
+            const signatureCtx = signatureCanvas.getContext('2d');
+            let isDrawing = false;
+            let lastX = 0;
+            let lastY = 0;
+            let hasSigned = false;
+
+            // רכיבי PDF
+            const pdfUpload = document.getElementById('pdf-upload');
+            const selectLocationBtn = document.getElementById('select-location-btn');
+            const applySignatureBtn = document.getElementById('apply-signature-btn');
+            const statusMessage = document.getElementById('status-message');
+
+            // רכיבי מודאל
+            const pdfModal = document.getElementById('pdf-modal');
+            const pdfPreviewCanvas = document.getElementById('pdf-preview-canvas');
+            const pdfPreviewCtx = pdfPreviewCanvas.getContext('2d');
+            const prevPageBtn = document.getElementById('prev-page');
+            const nextPageBtn = document.getElementById('next-page');
+            const pageIndicator = document.getElementById('page-indicator');
+            const confirmLocationBtn = document.getElementById('confirm-location-btn');
+
+            // משתני מצב
+            let pdfDoc = null;
+            let currentPageNum = 1;
+            let selectedLocation = null;
+            
+            // --- לוגיקת קנבס החתימה ---
+            function resizeSignatureCanvas() {
+                const rect = signatureCanvas.getBoundingClientRect();
+                signatureCanvas.width = rect.width;
+                signatureCanvas.height = rect.height;
+            }
+            window.addEventListener('resize', resizeSignatureCanvas);
+            resizeSignatureCanvas();
+
+            function getMousePos(canvas, evt) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const touch = evt.touches && evt.touches[0];
+                return {
+                    x: (touch ? touch.clientX : evt.clientX) - rect.left * scaleX,
+                    y: (touch ? touch.clientY : evt.clientY) - rect.top * scaleY
+                };
+            }
+            
+            function draw(e) {
+                if (!isDrawing) return;
+                e.preventDefault();
+                const pos = getMousePos(signatureCanvas, e);
+                signatureCtx.beginPath();
+                signatureCtx.moveTo(lastX, lastY);
+                signatureCtx.lineTo(pos.x, pos.y);
+                signatureCtx.strokeStyle = '#000';
+                signatureCtx.lineWidth = 2;
+                signatureCtx.lineCap = 'round';
+                signatureCtx.stroke();
+                [lastX, lastY] = [pos.x, pos.y];
+                hasSigned = true;
+            }
+
+            ['mousedown', 'touchstart'].forEach(evt => signatureCanvas.addEventListener(evt, (e) => {
+                isDrawing = true;
+                const pos = getMousePos(signatureCanvas, e);
+                [lastX, lastY] = [pos.x, pos.y];
+            }));
+            ['mousemove', 'touchmove'].forEach(evt => signatureCanvas.addEventListener(evt, draw));
+            ['mouseup', 'mouseout', 'touchend'].forEach(evt => signatureCanvas.addEventListener(evt, () => isDrawing = false));
+
+            clearBtn.addEventListener('click', () => {
+                signatureCtx.clearRect(0, 0, signatureCanvas.width, signatureCanvas.height);
+                hasSigned = false;
+            });
+
+            // --- לוגיקת PDF ותצוגה מקדימה ---
+            pdfUpload.addEventListener('change', async (event) => {
+                const file = event.target.files[0];
+                if (!file || file.type !== 'application/pdf') return;
+                
+                selectLocationBtn.disabled = false;
+                const fileReader = new FileReader();
+                fileReader.onload = async function() {
+                    const typedarray = new Uint8Array(this.result);
+                    pdfDoc = await pdfjsLib.getDocument(typedarray).promise;
+                    currentPageNum = 1;
+                    renderPage(currentPageNum);
+                };
+                fileReader.readAsArrayBuffer(file);
+            });
+            
+            async function renderPage(num) {
+                if (!pdfDoc) return;
+                const page = await pdfDoc.getPage(num);
+                const viewport = page.getViewport({ scale: 1.5 });
+                pdfPreviewCanvas.height = viewport.height;
+                pdfPreviewCanvas.width = viewport.width;
+                
+                const renderContext = {
+                    canvasContext: pdfPreviewCtx,
+                    viewport: viewport
+                };
+                await page.render(renderContext).promise;
+                
+                pageIndicator.textContent = `עמוד ${num} מתוך ${pdfDoc.numPages}`;
+                currentPageNum = num;
+
+                if (selectedLocation && selectedLocation.page === num) {
+                    drawMarker(selectedLocation.canvasX, selectedLocation.canvasY);
+                }
+            }
+
+            function drawMarker(x, y) {
+                pdfPreviewCtx.beginPath();
+                pdfPreviewCtx.arc(x, y, 5, 0, 2 * Math.PI, false);
+                pdfPreviewCtx.fillStyle = 'red';
+                pdfPreviewCtx.fill();
+            }
+
+            selectLocationBtn.addEventListener('click', () => {
+                if (pdfDoc) {
+                    pdfModal.style.display = 'block';
+                    renderPage(currentPageNum);
+                }
+            });
+
+            pdfPreviewCanvas.addEventListener('click', async (event) => {
+                const rect = pdfPreviewCanvas.getBoundingClientRect();
+                const canvasX = event.clientX - rect.left;
+                const canvasY = event.clientY - rect.top;
+                
+                const page = await pdfDoc.getPage(currentPageNum);
+                const viewport = page.getViewport({ scale: 1 }); // viewport without scaling for coords
+                
+                // Convert canvas click (top-left origin) to PDF point (bottom-left origin)
+                const pdfX = (canvasX / pdfPreviewCanvas.width) * viewport.width;
+                const pdfY = viewport.height - ((canvasY / pdfPreviewCanvas.height) * viewport.height);
+                
+                document.getElementById('page-number').value = currentPageNum;
+                document.getElementById('x-coord').value = Math.round(pdfX);
+                document.getElementById('y-coord').value = Math.round(pdfY);
+                
+                selectedLocation = { page: currentPageNum, canvasX, canvasY };
+                await renderPage(currentPageNum); // Re-render to show marker
+            });
+
+            prevPageBtn.addEventListener('click', () => { if (currentPageNum > 1) renderPage(currentPageNum - 1); });
+            nextPageBtn.addEventListener('click', () => { if (currentPageNum < pdfDoc.numPages) renderPage(currentPageNum + 1); });
+            confirmLocationBtn.addEventListener('click', () => { pdfModal.style.display = 'none'; });
+
+            // --- לוגיקת הוספת חתימה והורדה ---
+            applySignatureBtn.addEventListener('click', async () => {
+                if (!pdfUpload.files || pdfUpload.files.length === 0) {
+                    alert('אנא בחר קובץ PDF.'); return;
+                }
+                if (!hasSigned) {
+                    alert('אנא צייר את חתימתך.'); return;
+                }
+                if (!selectedLocation) {
+                    alert('אנא בחר מיקום לחתימה על המסמך.'); return;
+                }
+
+                statusMessage.textContent = 'מעבד את הקובץ, אנא המתן...';
+                applySignatureBtn.disabled = true;
+
+                try {
+                    const { PDFDocument } = PDFLib;
+                    const existingPdfBytes = await pdfUpload.files[0].arrayBuffer();
+                    const pdfDocToModify = await PDFDocument.load(existingPdfBytes);
+
+                    const signatureImageBytes = await fetch(signatureCanvas.toDataURL('image/png')).then(res => res.arrayBuffer());
+                    const signatureImage = await pdfDocToModify.embedPng(signatureImageBytes);
+                    const signatureDims = signatureImage.scale(0.25);
+
+                    const pageNumber = parseInt(document.getElementById('page-number').value, 10);
+                    const xCoord = parseInt(document.getElementById('x-coord').value, 10);
+                    const yCoord = parseInt(document.getElementById('y-coord').value, 10);
+
+                    const targetPage = pdfDocToModify.getPages()[pageNumber - 1];
+                    targetPage.drawImage(signatureImage, {
+                        x: xCoord,
+                        y: yCoord,
+                        width: signatureDims.width,
+                        height: signatureDims.height,
+                    });
+
+                    const pdfBytes = await pdfDocToModify.save();
+                    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = `signed-document.pdf`;
+                    link.click();
+                    URL.revokeObjectURL(link.href);
+
+                    statusMessage.textContent = 'הקובץ החתום הורד בהצלחה!';
+                } catch (error) {
+                    console.error('Error signing PDF:', error);
+                    statusMessage.textContent = 'אירעה שגיאה. נסה שוב.';
+                    alert('אירעה שגיאה בעת עיבוד הקובץ. אנא בדוק את הקונסול לקבלת פרטים.');
+                } finally {
+                    applySignatureBtn.disabled = false;
+                    setTimeout(() => statusMessage.textContent = '', 4000);
+                }
+            });
+        });
+    </script>
+</body>
+</html>
+
